@@ -12,22 +12,26 @@ permissions:
 
 jobs:
   test:
-    name: Test, lint and type-check
+    name: Test, lint and type-check (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.13", "3.14"]
     steps:
-      - uses: actions/checkout@v7
-      - name: Set up Python 3.13
-        uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.13"
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v10.4.2
+          persist-credentials: false
+      - name: Install uv and set up Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.14.0"
+          version: latest-known
+          require-checksums: true
           enable-cache: true
           cache-dependency-glob: "uv.lock"
-      - name: Install dependencies
-        run: uv sync --locked --all-groups
+          python-version: ${{ matrix.python-version }}
+      - name: Install the project
+        run: uv sync --locked --all-extras --dev
       - name: Lint with Ruff
         run: uv run --frozen ruff check .
       - name: Check formatting with Ruff
@@ -35,29 +39,41 @@ jobs:
       - name: Type-check with mypy
         run: uv run --frozen mypy nexstarpy
       - name: Run tests with coverage
-        run: uv run --frozen pytest
+        run: uv run --frozen pytest tests
 
   build:
     name: Build distributions
     needs: test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - name: Set up Python 3.13
-        uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - name: Install uv and set up Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+          require-checksums: true
+          enable-cache: false
           python-version: "3.13"
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v10.4.2
-        with:
-          version: "0.14.0"
       - name: Build package
         run: uv build
+      - name: Smoke test wheel
+        run: >-
+          uv run --isolated --no-project --python 3.13
+          --with dist/*.whl python -c
+          "import nexstarpy; assert nexstarpy.__version__ == '0.1.0'"
+      - name: Smoke test source distribution
+        run: >-
+          uv run --isolated --no-project --python 3.13
+          --with dist/*.tar.gz python -c
+          "import nexstarpy; assert nexstarpy.__version__ == '0.1.0'"
       - name: Store distribution packages
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-package-distributions
           path: dist/
+          if-no-files-found: error
 
   pypi-publish:
     name: Upload release to PyPI
@@ -71,9 +87,9 @@ jobs:
       id-token: write
     steps:
       - name: Download all distributions
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: python-package-distributions
           path: dist/
       - name: Publish package distributions to PyPI
-        uses: pypa/gh-action-pypi-publish@v1.14.3
+        uses: pypa/gh-action-pypi-publish@aef6c9b6e301dc803e1bc9133e9ce67ae9b0906b # v1.14.3
